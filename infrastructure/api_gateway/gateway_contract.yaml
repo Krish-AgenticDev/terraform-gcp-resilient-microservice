@@ -1,0 +1,83 @@
+swagger: "2.0"
+info:
+  title: sentinel-classifier-edge
+  description: Managed Cloud API Gateway perimeter enforcing per-project quota limits ahead of Cloud Run.
+  version: 2.0.0
+schemes:
+  - https
+consumes:
+  - application/json
+produces:
+  - application/json
+x-google-backend:
+  address: ${cloudrun_backend_url}
+  protocol: h2
+x-google-management:
+  metrics:
+    - name: "safety-evaluation-units"
+      displayName: "Sentinel Classification Units"
+      valueType: INT64
+      metricKind: DELTA
+  quota:
+    limits:
+      - name: "safety-eval-per-minute"
+        metric: "safety-evaluation-units"
+        unit: "1/min/{project}"
+        values:
+          STANDARD: 10
+paths:
+  /readiness:
+    get:
+      summary: Service readiness probe
+      operationId: verifyServiceReadiness
+      responses:
+        "200":
+          description: Microservice healthy and ready to accept evaluation traffic
+  /v1/evaluate/text:
+    post:
+      summary: Submit text content for compliance classification
+      operationId: evaluateTextCompliance
+      parameters:
+        - in: body
+          name: evaluationRequest
+          required: true
+          schema:
+            $ref: "#/definitions/TextEvaluationRequest"
+      security:
+        - consumer_api_key: []
+      x-google-quota:
+        metricCosts:
+          safety-evaluation-units: 1
+      responses:
+        "200":
+          description: Verdict returned from classifier or Firestore cache
+          schema:
+            $ref: "#/definitions/AssessmentVerdict"
+        "429":
+          description: Consumer project quota exhausted
+definitions:
+  TextEvaluationRequest:
+    type: object
+    required:
+      - content
+    properties:
+      content:
+        type: string
+  AssessmentVerdict:
+    type: object
+    properties:
+      is_violation:
+        type: boolean
+      classification_label:
+        type: string
+      rationale_summary:
+        type: string
+      served_from_cache:
+        type: boolean
+      active_policy:
+        type: string
+securityDefinitions:
+  consumer_api_key:
+    type: "apiKey"
+    name: "key"
+    in: "query"

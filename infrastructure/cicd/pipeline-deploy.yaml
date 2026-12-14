@@ -1,0 +1,40 @@
+# Cloud Build automated image compilation and Cloud Run rollout specification.
+# Invoked from the repository root so `/workspace` exposes `services/safety_microservice/`.
+steps:
+  - name: "gcr.io/cloud-builders/docker"
+    dir: "services/safety_microservice"
+    args:
+      - "build"
+      - "-t"
+      - "${_DEPLOY_REGION}-docker.pkg.dev/${PROJECT_ID}/${_SERVICE_SLUG}-images/${_SERVICE_SLUG}:${_RELEASE_TAG}"
+      - "."
+
+  - name: "gcr.io/cloud-builders/docker"
+    args:
+      - "push"
+      - "${_DEPLOY_REGION}-docker.pkg.dev/${PROJECT_ID}/${_SERVICE_SLUG}-images/${_SERVICE_SLUG}:${_RELEASE_TAG}"
+
+  - name: "gcr.io/google.com/cloudsdktool/cloud-sdk"
+    entrypoint: "gcloud"
+    args:
+      - "run"
+      - "deploy"
+      - "${_SERVICE_SLUG}"
+      - "--image=${_DEPLOY_REGION}-docker.pkg.dev/${PROJECT_ID}/${_SERVICE_SLUG}-images/${_SERVICE_SLUG}:${_RELEASE_TAG}"
+      - "--region=${_DEPLOY_REGION}"
+      - "--allow-unauthenticated"
+      - "--service-account=${_SERVICE_SLUG}-runtime@${PROJECT_ID}.iam.gserviceaccount.com"
+      - "--set-env-vars=GCP_PROJECT_ID=${PROJECT_ID},GCP_REGION=${_DEPLOY_REGION},GOVERNANCE_MODE=standard,VERTEX_MODEL_ID=gemini-2.5-flash,INFERENCE_TIMEOUT_MS=10000,VERDICT_CACHE_TTL_SEC=3600"
+      - "--max-instances=10"
+      - "--timeout=30"
+
+substitutions:
+  _DEPLOY_REGION: us-central1
+  _SERVICE_SLUG: sentinel-classifier
+  _RELEASE_TAG: latest
+
+images:
+  - "${_DEPLOY_REGION}-docker.pkg.dev/${PROJECT_ID}/${_SERVICE_SLUG}-images/${_SERVICE_SLUG}:${_RELEASE_TAG}"
+
+options:
+  logging: CLOUD_LOGGING_ONLY
